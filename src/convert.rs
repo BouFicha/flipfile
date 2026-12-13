@@ -1,4 +1,4 @@
-//! Formats, ffmpeg presets, output naming, and running ffmpeg with progress and cancel.
+//! Output naming, and running ffmpeg for an action with progress and cancel.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -7,62 +7,16 @@ use std::process::{Child, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 
-/// (source extensions, formats offered for them). Each source extension appears once.
-pub const GROUPS: &[(&[&str], &[&str])] = &[
-    (
-        &["mp4", "mkv", "mov", "avi", "webm", "wmv", "flv", "m4v", "3gp"],
-        &["mp4", "mkv", "webm", "gif", "mp3", "wav"],
-    ),
-    (&["gif"], &["mp4", "webm", "png"]),
-    (
-        &["mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma"],
-        &["mp3", "wav", "flac", "m4a", "ogg"],
-    ),
-    (
-        &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],
-        &["png", "jpg", "webp", "bmp", "ico"],
-    ),
-];
+use crate::actions::{self, Action, Args};
 
-/// ffmpeg output options per target format. `None` means not a format we offer.
-pub fn encode_args(target: &str) -> Option<&'static [&'static str]> {
-    Some(match target {
-        "mp4" => &[
-            "-c:v", "libx264", "-crf", "23", "-preset", "medium", "-pix_fmt", "yuv420p",
-            // x264 needs even dimensions
-            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
-        ],
-        // remux only: fast and lossless
-        "mkv" => &["-c:v", "copy", "-c:a", "copy", "-sn"],
-        "webm" => &["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-c:a", "libopus"],
-        "gif" => &[
-            "-vf", "fps=12,scale='min(720,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
-            "-loop", "0",
-        ],
-        "mp3" => &["-vn", "-c:a", "libmp3lame", "-q:a", "2"],
-        "wav" | "flac" => &["-vn"],
-        "m4a" => &["-vn", "-c:a", "aac", "-b:a", "192k"],
-        "ogg" => &["-vn", "-c:a", "libvorbis", "-q:a", "5"],
-        "png" | "bmp" => &["-frames:v", "1"],
-        "jpg" => &["-frames:v", "1", "-q:v", "2"],
-        "webp" => &["-frames:v", "1", "-c:v", "libwebp", "-quality", "85"],
-        "ico" => &[
-            "-frames:v", "1",
-            "-vf", "scale='min(256,iw)':'min(256,ih)':force_original_aspect_ratio=decrease",
-        ],
-        _ => return None,
-    })
-}
-
-/// `dir/name.ext`, or `dir/name (1).ext`, `(2)`... if taken.
-pub fn free_output_path(input: &Path, ext: &str) -> PathBuf {
+/// `dir/name<tag>.ext`, or `dir/name<tag> (1).ext`, `(2)`... if taken.
+pub fn free_output_path(input: &Path, tag: &str, ext: &str) -> PathBuf {
     let dir = input.parent().unwrap_or(Path::new(""));
     let stem = input.file_stem().unwrap_or_default();
-    let name = |suffix: String| {
-        let mut n = stem.to_os_string();
-        n.push(format!("{suffix}.{ext}"));
-        dir.join(n)
+    let name = |n: String| {
+        let mut name = stem.to_os_string();
+        name.push(format!("{tag}{n}.{ext}"));
+        dir.join(name)
     };
     let mut path = name(String::new());
     let mut i = 1;
@@ -131,23 +85,27 @@ impl Error {
     }
 }
 
-/// Convert `input` to `target` next to it. Blocks until done; `job` reports progress and allows cancel.
-/// On failure or cancel, the partial output is removed.
-pub fn run(ffmpeg: &Path, input: &Path, target: &str, job: &Job) -> Result<PathBuf, Error> {
-    let result = run_inner(ffmpeg, input, target, job);
+/// Apply `action` to `input`, writing next to it. Blocks until done; `job` reports progress and
+/// allows cancel. On failure or cancel, the partial output is removed.
+pub fn run(ffmpeg: &Path, input: &Path, action: &Action, job: &Job) -> Result<PathBuf, Error> {
+    let result = run_inner(ffmpeg, input, action, job);
     job.finished.store(true, SeqCst);
     result
 }
 
-fn run_inner(ffmpeg: &Path, input: &Path, target: &str, job: &Job) -> Result<PathBuf, Error> {
+fn run_inner(ffmpeg: &Path, input: &Path, action: &Action, job: &Job) -> Result<PathBuf, Error> {
     if !input.is_file() {
         return Err(Error::NotFound);
     }
-    let out = free_output_path(input, target);
+    let args: Vec<String> = match action.args {
+        Args::Fixed(a) => a.iter().map(|s| s.to_string()).collect(),
+        Args::FitUnder25Mb => actions::fit_under_25mb(probe_duration(ffmpeg, input)),
+    };
+    let out = free_output_path(input, action.suffix, &action.out_ext(input));
     let mut child = crate::hidden(ffmpeg)
         .args(["-hide_banner", "-nostdin", "-n", "-nostats", "-progress", "pipe:1", "-i"])
         .arg(input)
-        .args(encode_args(target).unwrap_or_default())
+        .args(&args)
         .arg(&out)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -194,6 +152,12 @@ fn run_inner(ffmpeg: &Path, input: &Path, target: &str, job: &Job) -> Result<Pat
     Err(if job.cancelled.load(SeqCst) { Error::Cancelled } else { Error::Ffmpeg(log) })
 }
 
+/// Input duration in seconds, from ffmpeg's header dump (`ffmpeg -i file` with no output).
+fn probe_duration(ffmpeg: &Path, input: &Path) -> Option<f64> {
+    let out = crate::hidden(ffmpeg).args(["-hide_banner", "-nostdin", "-i"]).arg(input).output().ok()?;
+    String::from_utf8_lossy(&out.stderr).lines().find_map(parse_duration).map(|us| us as f64 / 1e6)
+}
+
 /// Read lines without stopping on invalid UTF-8: a stalled reader would block ffmpeg on a full pipe.
 fn each_line(r: impl Read, mut f: impl FnMut(&str)) {
     let mut r = BufReader::new(r);
@@ -219,32 +183,15 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn every_offered_format_has_encoder_args() {
-        for (_, targets) in GROUPS {
-            for t in *targets {
-                assert!(encode_args(t).is_some(), "{t}");
-            }
-        }
-    }
-
-    #[test]
-    fn source_extensions_are_unique() {
-        let mut all: Vec<_> = GROUPS.iter().flat_map(|(s, _)| s.iter()).collect();
-        let n = all.len();
-        all.sort();
-        all.dedup();
-        assert_eq!(all.len(), n);
-    }
-
-    #[test]
     fn output_path_never_reuses_existing_file() {
         let dir = temp_dir("names");
         let input = dir.join("clip.mp4");
-        assert_eq!(free_output_path(&input, "mp3"), dir.join("clip.mp3"));
+        assert_eq!(free_output_path(&input, "", "mp3"), dir.join("clip.mp3"));
         std::fs::write(dir.join("clip.mp3"), b"").unwrap();
-        assert_eq!(free_output_path(&input, "mp3"), dir.join("clip (1).mp3"));
+        assert_eq!(free_output_path(&input, "", "mp3"), dir.join("clip (1).mp3"));
         std::fs::write(dir.join("clip (1).mp3"), b"").unwrap();
-        assert_eq!(free_output_path(&input, "mp3"), dir.join("clip (2).mp3"));
+        assert_eq!(free_output_path(&input, "", "mp3"), dir.join("clip (2).mp3"));
+        assert_eq!(free_output_path(&input, " (small)", "mp4"), dir.join("clip (small).mp4"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -272,13 +219,15 @@ mod tests {
         assert!(made.success());
 
         let job = Job::default();
-        let out = run(&ffmpeg, &input, "mp3", &job).unwrap();
+        let mp3 = actions::find("mp3", &input).unwrap();
+        let out = run(&ffmpeg, &input, mp3, &job).unwrap();
         assert!(out.is_file());
         assert!(job.percent().unwrap() >= 95, "{:?}", job.percent());
 
         let job = Job::default();
         let err = std::thread::scope(|s| {
-            let h = s.spawn(|| run(&ffmpeg, &input, "webm", &job));
+            let webm = actions::find("webm", &input).unwrap();
+            let h = s.spawn(|| run(&ffmpeg, &input, webm, &job));
             std::thread::sleep(Duration::from_millis(800));
             job.cancel();
             h.join().unwrap()
@@ -286,8 +235,42 @@ mod tests {
         assert!(matches!(err, Err(Error::Cancelled)), "{err:?}");
         assert!(!dir.join("in.webm").exists(), "partial output left behind");
 
-        let missing = run(&ffmpeg, &dir.join("nope.mp4"), "mp3", &Job::default());
+        let missing = run(&ffmpeg, &dir.join("nope.mp4"), mp3, &Job::default());
         assert!(matches!(missing, Err(Error::NotFound)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_action_runs_on_a_real_file_of_each_kind() {
+        let Some(ffmpeg) = crate::setup::find_ffmpeg() else {
+            eprintln!("skipped: ffmpeg not installed");
+            return;
+        };
+        let dir = temp_dir("actions");
+        let make = |name: &str, args: &[&str]| {
+            let path = dir.join(name);
+            let ok = crate::hidden(&ffmpeg).args(["-v", "error"]).args(args).arg(&path).status().unwrap();
+            assert!(ok.success(), "making {name}");
+            path
+        };
+        let samples = [
+            make("clip.mov", &["-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=2", "-f", "lavfi",
+                               "-i", "sine=duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]),
+            make("anim.gif", &["-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1"]),
+            make("voice.wav", &["-f", "lavfi", "-i", "sine=duration=2"]),
+            make("photo.jpg", &["-f", "lavfi", "-i", "testsrc=size=640x480", "-frames:v", "1"]),
+            make("shot.png", &["-f", "lavfi", "-i", "testsrc=size=300x200", "-frames:v", "1"]),
+        ];
+        let mut ran = 0;
+        for input in &samples {
+            for action in actions::ACTIONS.iter().filter(|a| a.applies_to(input)) {
+                let out = run(&ffmpeg, input, action, &Job::default())
+                    .unwrap_or_else(|e| panic!("{} on {}: {e:?}", action.id, input.display()));
+                assert!(std::fs::metadata(&out).unwrap().len() > 0, "{}", out.display());
+                ran += 1;
+            }
+        }
+        assert!(ran >= 35, "only {ran} actions ran");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

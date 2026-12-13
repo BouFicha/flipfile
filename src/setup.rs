@@ -6,7 +6,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use crate::convert::GROUPS;
+use crate::actions::{ACTIONS, KINDS};
 use crate::ui;
 
 const VERB: &str = "FlipFile";
@@ -177,29 +177,35 @@ fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// Registry script lines adding (or deleting) a cascading "Convert to" menu per extension.
+/// Registry script lines adding (or deleting) the "Convert to" menu per extension: quick actions,
+/// a separator, then formats. Each key is deleted first so upgrades drop entries that no longer exist.
 fn menu_reg(exe: &str, remove: bool) -> String {
     let mut r = String::new();
-    for (sources, targets) in GROUPS {
-        for src in *sources {
+    for (_, exts) in KINDS {
+        for ext in *exts {
             let key = format!(
-                r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.{src}\shell\{VERB}"
+                r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.{ext}\shell\{VERB}"
             );
+            r += &format!("\r\n[-{key}]\r\n");
             if remove {
-                r += &format!("\r\n[-{key}]\r\n");
                 continue;
             }
             r += &format!(
                 "\r\n[{key}]\r\n\"MUIVerb\"=\"Convert to\"\r\n\"SubCommands\"=\"\"\r\n\"Icon\"=\"{}\"\r\n",
                 esc(exe)
             );
-            for t in targets.iter().filter(|t| *t != src) {
-                let cmd = format!("\"{exe}\" {t} \"%1\"");
-                r += &format!(
-                    "\r\n[{key}\\shell\\{t}]\r\n\"MUIVerb\"=\"{}\"\r\n\r\n[{key}\\shell\\{t}\\command]\r\n@=\"{}\"\r\n",
-                    t.to_uppercase(),
-                    esc(&cmd)
-                );
+            let sample = PathBuf::from(format!("x.{ext}"));
+            let mut first_format = true;
+            for (i, a) in ACTIONS.iter().enumerate().filter(|(_, a)| a.applies_to(&sample)) {
+                // Explorer lists subkeys alphabetically: the index keeps our order
+                let sub = format!("{key}\\shell\\{i:02}-{}", a.id);
+                let separator = !a.quick() && std::mem::take(&mut first_format);
+                let cmd = format!("\"{exe}\" {} \"%1\"", a.id);
+                r += &format!("\r\n[{sub}]\r\n\"MUIVerb\"=\"{}\"\r\n", esc(a.label));
+                if separator {
+                    r += "\"CommandFlags\"=dword:00000020\r\n"; // ECF_SEPARATORBEFORE
+                }
+                r += &format!("\r\n[{sub}\\command]\r\n@=\"{}\"\r\n", esc(&cmd));
             }
         }
     }
@@ -366,15 +372,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_reg_escapes_paths_and_skips_same_format() {
+    fn menu_reg_escapes_paths_orders_actions_and_skips_same_format() {
         let r = menu_reg(r"C:\Tools\flipfile.exe", false);
         assert!(r.contains(r#"@="\"C:\\Tools\\flipfile.exe\" mp3 \"%1\"""#));
-        assert!(!r.contains(r"\.mp3\shell\FlipFile\shell\mp3]"));
-        assert!(r.contains(r"\.mp4\shell\FlipFile\shell\mp3]"));
+        assert!(r.contains(r#"@="\"C:\\Tools\\flipfile.exe\" small \"%1\"""#));
+        assert!(!r.contains(r"\.mp3\shell\FlipFile\shell\15-mp3]"), "mp3 -> mp3 offered");
+        assert!(r.contains(r"\.mp4\shell\FlipFile\shell\00-small]"));
+        assert!(r.contains(r"\.mp4\shell\FlipFile\shell\15-mp3]"));
+        assert!(r.contains(r#""MUIVerb"="Remove location & camera info""#));
+        // the separator sits on the first format, once per extension
+        let mp4_menu = r.split(r"[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.mkv\shell\FlipFile]").next().unwrap();
+        assert_eq!(mp4_menu.matches("CommandFlags").count(), 1);
         let del = menu_reg("", true);
-        assert!(del.contains(
-            r"[-HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.png\shell\FlipFile]"
-        ));
+        assert!(del.contains(r"[-HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.png\shell\FlipFile]"));
+        assert!(!del.contains("MUIVerb"));
     }
 
     #[test]

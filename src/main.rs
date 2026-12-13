@@ -1,6 +1,7 @@
 //! flipfile: right-click a file in Explorer, pick "Convert to", get a new file next to it.
 #![windows_subsystem = "windows"] // no console window when Explorer launches us
 
+mod actions;
 mod convert;
 mod setup;
 mod ui;
@@ -11,6 +12,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
+use actions::Action;
 use convert::{Error, Job};
 
 const HELP: &str = "\
@@ -19,9 +21,15 @@ flipfile: convert files from the Explorer right-click menu
 USAGE
   flipfile install              install for this user and add \"Convert to\" to the right-click menu
   flipfile uninstall            remove the menu, the Settings entry and the installed exe
-  flipfile <format> <file>...   convert files, e.g. flipfile mp3 talk.mp4
+  flipfile <action> <file>...   e.g. flipfile mp3 talk.mp4, flipfile small holiday.mov
 
-Output goes next to the input. Existing files are never overwritten.
+ACTIONS
+  video   small (under 25 MB), mute, rotate, still, mp4 mkv webm gif mp3 wav
+  gif     still, mp4 webm png
+  audio   level (even volume), denoise, mp3 wav flac m4a ogg
+  image   small (for email), half, fit1920, clean (remove location), rotate, png jpg webp bmp ico
+
+Output goes next to the input, named after the action, e.g. \"holiday (small).mp4\". Existing files are never overwritten.
 Needs ffmpeg on PATH or ffmpeg.exe next to flipfile.exe.
 ";
 
@@ -96,9 +104,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn convert_files(target: &str, files: &[OsString], terminal: bool) -> Result<(), String> {
-    if convert::encode_args(target).is_none() {
-        return Err(format!("Unknown format \"{target}\". Run `flipfile help`."));
+fn convert_files(id: &str, files: &[OsString], terminal: bool) -> Result<(), String> {
+    if !actions::is_known(id) {
+        return Err(format!("Unknown action \"{id}\". Run `flipfile help`."));
     }
     if files.is_empty() {
         return Err("No input files given.".into());
@@ -116,13 +124,29 @@ fn convert_files(target: &str, files: &[OsString], terminal: bool) -> Result<(),
         },
     };
     let mut failed = 0;
-    for file in files {
+    for (i, file) in files.iter().enumerate() {
         let input = Path::new(file);
+        let name = input.file_name().unwrap_or_default().to_string_lossy();
+        let Some(action) = actions::find(id, input) else {
+            let why = format!("\"{id}\" doesn't work on this kind of file.");
+            if terminal {
+                eprintln!("fail {}: {why}", input.display());
+            } else {
+                ui::message(ui::Icon::Error, &format!("Can't do that with {name}"), &why, None);
+            }
+            failed += 1;
+            continue;
+        };
         let job = Job::default();
         let result = if terminal {
-            convert::run(&ffmpeg, input, target, &job)
+            convert::run(&ffmpeg, input, action, &job)
         } else {
-            with_dialog(&ffmpeg, input, target, &job)
+            let count = if files.len() > 1 { format!(" ({} of {})", i + 1, files.len()) } else { String::new() };
+            let heading = match action.quick() {
+                true => format!("{}: {name}{count}", action.label),
+                false => format!("Converting {name} to {}{count}", action.label),
+            };
+            with_dialog(&ffmpeg, input, action, &heading, &job)
         };
         match result {
             Ok(out) if terminal => println!("ok   {} -> {}", input.display(), out.display()),
@@ -132,8 +156,10 @@ fn convert_files(target: &str, files: &[OsString], terminal: bool) -> Result<(),
                 failed += 1;
             }
             Err(e) => {
-                let name = input.file_name().unwrap_or_default().to_string_lossy();
-                let heading = format!("Couldn't convert {name} to {}", target.to_uppercase());
+                let heading = match action.quick() {
+                    true => format!("Couldn't finish \"{}\" for {name}", action.label),
+                    false => format!("Couldn't convert {name} to {}", action.label),
+                };
                 ui::message(ui::Icon::Error, &heading, &e.explain(), e.log());
                 failed += 1;
             }
@@ -151,18 +177,18 @@ fn convert_files(target: &str, files: &[OsString], terminal: bool) -> Result<(),
 fn with_dialog(
     ffmpeg: &Path,
     input: &Path,
-    target: &str,
+    action: &Action,
+    heading: &str,
     job: &Job,
 ) -> Result<std::path::PathBuf, Error> {
     std::thread::scope(|s| {
-        let worker = s.spawn(|| convert::run(ffmpeg, input, target, job));
+        let worker = s.spawn(|| convert::run(ffmpeg, input, action, job));
         let start = Instant::now();
         while !job.is_finished() && start.elapsed() < Duration::from_millis(500) {
             std::thread::sleep(Duration::from_millis(20));
         }
         if !job.is_finished() {
-            let name = input.file_name().unwrap_or_default().to_string_lossy();
-            ui::progress(&format!("Converting {name} to {}", target.to_uppercase()), "Starting…", job);
+            ui::progress(heading, "Starting…", job);
         }
         worker
             .join()
