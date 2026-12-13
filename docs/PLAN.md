@@ -21,15 +21,20 @@ Acceptance, each item observable on a clean Windows 10/11 user account:
 
 **Not in v1.0:** a main app window, settings, a quality picker, a bundled ffmpeg (it's ~100 MB and has license obligations), macOS or Linux, the Windows 11 compact menu.
 
-## v1.1: "the conversions people actually need"
+## v1.1: "Flip panel"
 
-- Shrink a video for sharing (fits under 25 MB for Discord, email, WhatsApp)
-- Image resize presets (50%, 1920 px, 1080 px)
-- Documents → PDF when LibreOffice is installed
-- Multi-select: one dialog and one queue instead of a window per file
-- `winget install flipfile`
+flipfile competes with a well-known C# right-click converter (FileConverter, ~16k stars). What sets flipfile apart:
+
+1. **Intent, not codecs.** Actions named after the goal: *Smaller for sharing*, *Remove location & camera info*, *Reduce background noise*. Output names say what happened. (#17, #6, #7)
+2. **The Flip panel.** A native popup at the cursor with the file info, type-to-filter and keyboard control. (#18)
+3. **More ways in.** *Open in flipfile…*, *Send to*, and a Start menu drop zone. One panel for many files. (#19, #9)
+4. **Tiny and native.** One ~300 KB exe, no .NET, no installer framework.
+
+Then: documents → PDF (#8), `winget install` (#10).
 
 ## Later
+
+- Global hotkey: flip the files selected in Explorer (#20)
 
 - Entry in the Windows 11 compact menu (needs a signed sparse package)
 - Translations
@@ -41,7 +46,8 @@ One crate, one exe, Windows GUI subsystem (no console window).
 | Module | Owns |
 | ------ | ---- |
 | `main.rs` | argument dispatch, terminal vs. Explorer mode |
-| `convert.rs` | format table, ffmpeg presets, output naming (never overwrite), running ffmpeg with progress and cancel |
+| `actions.rs` | what flipfile can do: file kinds, quick actions, formats, ffmpeg presets |
+| `convert.rs` | output naming (never overwrite), running ffmpeg with progress and cancel |
 | `setup.rs` | install / uninstall: self-copy, registry (`HKCU` only), Apps entry, finding and installing ffmpeg |
 | `ui.rs` | native Windows dialogs (TaskDialog): confirmations, progress, errors |
 | `build.rs` | embeds icon, version info, and the manifest (themed controls, DPI awareness) |

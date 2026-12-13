@@ -37,14 +37,30 @@ Converting a file shouldn't mean googling "mov to mp4 free", uploading your priv
 - **Safe**: the result goes next to the original. Existing files are never overwritten (`clip.mp3` becomes `clip (1).mp3`).
 - **Clean**: installs for your user only (no admin), and `flipfile uninstall` removes every registry key it added.
 
-## What it converts
+## What it does
 
-| Right-click a…                                         | Convert to                       |
-| ------------------------------------------------------ | -------------------------------- |
-| Video: mp4 mkv mov avi webm wmv flv m4v 3gp            | MP4 · MKV · WEBM · GIF · MP3 · WAV |
-| Animated GIF                                           | MP4 · WEBM · PNG (first frame)   |
-| Audio: mp3 wav flac m4a aac ogg opus wma               | MP3 · WAV · FLAC · M4A · OGG     |
-| Image: png jpg jpeg webp bmp tif tiff                  | PNG · JPG · WEBP · BMP · ICO     |
+**Quick actions**: say what you want, not which codec.
+
+| Right-click a… | Quick actions | Saved as |
+| --- | --- | --- |
+| Video | **Smaller for sharing**: under 25 MB for WhatsApp, Discord, email | `holiday (small).mp4` |
+|       | **Remove sound**: instant, picture untouched | `holiday (muted).mov` |
+|       | **Rotate right**: fix sideways phone videos | `holiday (rotated).mp4` |
+|       | **Save a still**: the best-looking frame as a picture | `holiday (still).png` |
+| Audio | **Even out volume**: same loudness from start to end | `talk (leveled).mp3` |
+|       | **Reduce background noise**: cleaner voice notes | `talk (clean).mp3` |
+| Image | **Smaller for email**: JPG, max 1600 px, hidden data removed | `photo (small).jpg` |
+|       | **Remove location & camera info**: strip GPS before you share | `photo (clean).jpg` |
+|       | **Half size** · **Fit 1920 px** · **Rotate right** | `photo (half).jpg` … |
+
+**Convert to**: plain format changes.
+
+| Right-click a… | Convert to |
+| --- | --- |
+| Video: mp4 mkv mov avi webm wmv flv m4v 3gp | MP4 · MKV · WEBM · GIF · MP3 · WAV |
+| Animated GIF | MP4 · WEBM · PNG · Save a still |
+| Audio: mp3 wav flac m4a aac ogg opus wma | MP3 · WAV · FLAC · M4A · OGG |
+| Image: png jpg jpeg webp bmp tif tiff | PNG · JPG · WEBP · BMP · ICO |
 
 Sensible defaults, no settings to learn:
 
@@ -77,11 +93,12 @@ flipfile installs for your account only, into `%LOCALAPPDATA%\Programs\flipfile`
 
 ```
 flipfile mp3 lecture.mp4
+flipfile small "screen recording.mp4"
+flipfile clean IMG_2041.jpg IMG_2042.jpg
 flipfile webp *.png
-flipfile gif "screen recording.mp4"
 ```
 
-Several files at once are fine. Each one is converted in turn, and one failure doesn't stop the rest.
+Run `flipfile help` for every action name. Several files at once are fine. Each one is converted in turn, and one failure doesn't stop the rest.
 
 In PowerShell and cmd the prompt may come back before the output, because flipfile is a windowed app. Pipe it (`flipfile mp3 a.mp4 | Out-Host`) or use `start /wait` in scripts when you need to wait.
 
