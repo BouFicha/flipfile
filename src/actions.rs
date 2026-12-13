@@ -127,7 +127,7 @@ pub const ACTIONS: &[Action] = &[
     format("mp4", "MP4", &[Video, Gif], MP4),
     // remux only: fast and lossless
     format("mkv", "MKV", &[Video], &["-c:v", "copy", "-c:a", "copy", "-sn"]),
-    format("webm", "WEBM", &[Video, Gif], &["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-c:a", "libopus"]),
+    format("webm", "WEBM", &[Video, Gif], &["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p", "-c:a", "libopus"]),
     format("gif", "GIF", &[Video], &[
         "-vf", "fps=12,scale='min(720,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
         "-loop", "0",
