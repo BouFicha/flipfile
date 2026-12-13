@@ -21,7 +21,7 @@ Acceptance, each item observable on a clean Windows 10/11 user account:
 
 **Not in v1.0:** a main app window, settings, a quality picker, a bundled ffmpeg (it's ~100 MB and has license obligations), macOS or Linux, the Windows 11 compact menu.
 
-## v1.1: "Flip panel"
+## Flip panel (shipped in 1.0.0)
 
 flipfile competes with a well-known C# right-click converter (FileConverter, ~16k stars). What sets flipfile apart:
 
@@ -30,7 +30,9 @@ flipfile competes with a well-known C# right-click converter (FileConverter, ~16
 3. **More ways in.** *Open in flipfile…*, *Send to*, and a Start menu drop zone. One panel for many files. (#19, #9)
 4. **Tiny and native.** One ~300 KB exe, no .NET, no installer framework.
 
-Then: documents → PDF (#8), `winget install` (#10).
+## Next
+
+Documents → PDF (#8), `winget install` (#10).
 
 ## Later
 

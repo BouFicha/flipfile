@@ -150,8 +150,8 @@ cargo build --release   # target\release\flipfile.exe
 
 See [docs/PLAN.md](docs/PLAN.md) and the [milestones](https://github.com/BouFicha/flipfile/milestones).
 
-- **v1.0**: double-click setup, no console window, progress dialog with Cancel, one-click ffmpeg install, clean uninstall from Settings
-- **v1.1**: shrink video for sharing (under 25 MB), image resize, documents → PDF, multi-select queue, `winget install`
+- **1.0** (out now): quick actions, the Flip panel, four ways in, double-click setup, one-click ffmpeg install, clean uninstall
+- **Next**: documents → PDF, `winget install`, a global hotkey, the Windows 11 compact menu
 
 Ideas and pull requests welcome. Open an issue first for anything big. The look and wording follow [docs/BRAND.md](docs/BRAND.md).
 
