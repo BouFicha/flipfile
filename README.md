@@ -13,7 +13,7 @@
 </p>
 
 Right-click any video, audio, or image file in Windows Explorer, choose **Convert to**, and pick a format.
-No app to open, no upload site, no ads. A single small exe that hands the work to [ffmpeg](https://ffmpeg.org).
+No app to open, no upload site, no ads. A single small exe (~300 KB) that hands the work to [ffmpeg](https://ffmpeg.org).
 
 ```
  holiday.mov          ┌───────────────────────┐
@@ -32,7 +32,7 @@ No app to open, no upload site, no ads. A single small exe that hands the work t
 
 Converting a file shouldn't mean googling "mov to mp4 free", uploading your private video to a stranger's server, and waiting behind a progress bar full of ads. Your PC can already do it. flipfile just puts it where you look first: the right-click menu.
 
-- **Tiny**: one ~240 KB exe, no runtime, no installer, no background process.
+- **Tiny**: one ~300 KB exe, no runtime, no installer, no background process.
 - **Private**: everything happens on your PC. Nothing is uploaded.
 - **Safe**: the result goes next to the original. Existing files are never overwritten (`clip.mp3` becomes `clip (1).mp3`).
 - **Clean**: installs for your user only (no admin), and `flipfile uninstall` removes every registry key it added.
@@ -86,6 +86,8 @@ flipfile gif "screen recording.mp4"
 
 Several files at once are fine. Each one is converted in turn, and one failure doesn't stop the rest.
 
+In PowerShell and cmd the prompt may come back before the output, because flipfile is a windowed app. Pipe it (`flipfile mp3 a.mp4 | Out-Host`) or use `start /wait` in scripts when you need to wait.
+
 ## Uninstall
 
 ```
@@ -100,11 +102,11 @@ Then delete the exe. Nothing else is left behind.
 `HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.<ext>\shell\FlipFile`.
 Each menu item runs `flipfile.exe <format> "<file>"`, which calls ffmpeg with the preset for that format and writes the result next to the original.
 
-If a conversion fails, the console window stays open so you can read why. On success it closes by itself.
+No console window opens. Quick jobs (most images) just finish. Longer ones show a small progress dialog with **Cancel**, which also removes the half-written file. If something goes wrong, a dialog says what happened, with ffmpeg's own message under **Details**.
 
 ## Build from source
 
-Requires [Rust](https://rustup.rs). No dependencies beyond the standard library.
+Requires [Rust](https://rustup.rs) and the Windows SDK (for `rc.exe`, which embeds the icon). The only dependency is `windows-sys`.
 
 ```
 git clone https://github.com/BouFicha/flipfile
