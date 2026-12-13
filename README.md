@@ -1,11 +1,19 @@
-# flipfile
+<p align="center">
+  <img src="assets/logo.svg" width="112" alt="flipfile logo">
+</p>
 
-**Right-click any video, audio, or image file in Windows Explorer → Convert to → pick a format. Done.**
+<h1 align="center">flipfile</h1>
 
-No app to open, no upload site, no ads. A single ~240 KB exe that hands the work to [ffmpeg](https://ffmpeg.org).
+<p align="center"><b>Right-click. Convert. Done.</b></p>
 
-[![ci](https://github.com/BouFicha/flipfile/actions/workflows/ci.yml/badge.svg)](https://github.com/BouFicha/flipfile/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/BouFicha/flipfile/actions/workflows/ci.yml"><img src="https://github.com/BouFicha/flipfile/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FF5A1F.svg" alt="license: MIT"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-16161D.svg" alt="Windows 10 | 11">
+</p>
+
+Right-click any video, audio, or image file in Windows Explorer, choose **Convert to**, and pick a format.
+No app to open, no upload site, no ads. A single small exe that hands the work to [ffmpeg](https://ffmpeg.org).
 
 ```
  holiday.mov          ┌───────────────────────┐
@@ -107,13 +115,12 @@ cargo build --release   # target\release\flipfile.exe
 
 ## Roadmap
 
-- Documents: DOCX / ODT / PPTX → PDF (via LibreOffice, when installed)
-- Images: resize and "compress for email" entries
-- Video: "shrink to under 25 MB" for Discord and email
-- Entry in the Windows 11 compact menu (needs a signed package)
-- `winget install flipfile`
+See [docs/PLAN.md](docs/PLAN.md) and the [milestones](https://github.com/BouFicha/flipfile/milestones).
 
-Ideas and pull requests welcome. Open an issue first for anything big.
+- **v1.0**: double-click setup, no console window, progress dialog with Cancel, one-click ffmpeg install, clean uninstall from Settings
+- **v1.1**: shrink video for sharing (under 25 MB), image resize, documents → PDF, multi-select queue, `winget install`
+
+Ideas and pull requests welcome. Open an issue first for anything big. The look and wording follow [docs/BRAND.md](docs/BRAND.md).
 
 ## License
 
