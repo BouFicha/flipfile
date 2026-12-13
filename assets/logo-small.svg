@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>flipfile (16-24 px)</title>
+  <rect x="0" y="0" width="256" height="256" rx="48" fill="#FF5A1F"/>
+  <path d="M76 32H156L208 84V208Q208 224 192 224H76Q60 224 60 208V48Q60 32 76 32Z" fill="#FFFFFF"/>
+  <path d="M156 32V84H208Z" fill="#16161D"/>
+</svg>

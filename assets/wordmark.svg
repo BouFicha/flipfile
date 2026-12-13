@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 128" width="520" height="128">
+  <title>flipfile</title>
+  <style>
+    .t { fill: #16161D; font: 800 84px "Segoe UI Variable Display", "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif; letter-spacing: -2px; }
+    @media (prefers-color-scheme: dark) { .t { fill: #FFFFFF; } }
+  </style>
+  <g transform="translate(4 4) scale(0.4688)">
+    <rect x="8" y="8" width="240" height="240" rx="56" fill="#FF5A1F"/>
+    <path d="M94 50H148L186 88V190Q186 206 170 206H94Q78 206 78 190V66Q78 50 94 50Z" fill="#FFFFFF"/>
+    <path d="M148 50V76Q148 88 160 88H186Z" fill="#16161D"/>
+    <g fill="none" stroke="#FF5A1F" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M102 128H160M144 112L160 128L144 144"/>
+      <path d="M162 172H104M120 156L104 172L120 188"/>
+    </g>
+  </g>
+  <text class="t" x="140" y="94">flipfile</text>
+</svg>
