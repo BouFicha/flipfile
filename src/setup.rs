@@ -133,6 +133,9 @@ pub fn wizard() -> Result<(), String> {
     );
     if choice == INSTALL {
         install()?;
+        if find_ffmpeg().is_none() && offer_ffmpeg().is_none() {
+            return Ok(()); // the menu is in place; conversions will offer ffmpeg again
+        }
         ui::message(
             ui::Icon::App,
             "flipfile is ready",
@@ -229,20 +232,133 @@ fn apps_reg(exe: &str, dir: &str, size_kb: u64, remove: bool) -> String {
     )
 }
 
-/// Prefer an ffmpeg.exe sitting next to flipfile.exe (portable), else PATH.
+/// First ffmpeg that runs: next to flipfile.exe (portable), PATH, then the places package managers
+/// put it. Those matter because Explorer keeps the PATH it had at sign-in, so a fresh
+/// `winget install` isn't on the PATH we inherit.
 pub fn find_ffmpeg() -> Option<PathBuf> {
-    let local = env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("ffmpeg.exe")))
-        .filter(|p| p.is_file());
-    let ffmpeg = local.unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    crate::hidden(&ffmpeg)
-        .arg("-version")
+    let mut candidates = Vec::new();
+    if let Some(dir) = env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        candidates.push(dir.join("ffmpeg.exe"));
+    }
+    candidates.push(PathBuf::from("ffmpeg"));
+    if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let winget = local.join("Microsoft").join("WinGet");
+        candidates.push(winget.join("Links").join("ffmpeg.exe"));
+        candidates.extend(winget_ffmpeg_bins(&winget.join("Packages")));
+    }
+    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+        candidates.push(home.join("scoop").join("shims").join("ffmpeg.exe"));
+    }
+    candidates
+        .into_iter()
+        .filter(|p| p.parent() == Some(Path::new("")) || p.is_file())
+        .find(|p| runs(p, "-version"))
+}
+
+fn runs(program: &Path, arg: &str) -> bool {
+    crate::hidden(program)
+        .arg(arg)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
-        .then_some(ffmpeg)
+}
+
+/// `Packages\Gyan.FFmpeg_*\<build>\bin\ffmpeg.exe`
+fn winget_ffmpeg_bins(packages: &Path) -> Vec<PathBuf> {
+    let subdirs = |p: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect()
+    };
+    subdirs(packages)
+        .into_iter()
+        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Gyan.FFmpeg")))
+        .flat_map(|pkg| subdirs(&pkg))
+        .map(|build| build.join("bin").join("ffmpeg.exe"))
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+const INSTALL_FFMPEG: i32 = 110;
+
+/// winget running in the background, watched by the progress dialog.
+struct Winget {
+    child: std::sync::Mutex<std::process::Child>,
+}
+
+impl ui::Task for Winget {
+    fn percent(&self) -> Option<u32> {
+        None
+    }
+    fn is_finished(&self) -> bool {
+        !matches!(self.child.lock().unwrap().try_wait(), Ok(None))
+    }
+    fn cancel(&self) {
+        let _ = self.child.lock().unwrap().kill();
+    }
+}
+
+/// Offer to install ffmpeg with winget. Returns its path once it can be used.
+pub fn offer_ffmpeg() -> Option<PathBuf> {
+    const NEEDS: &str = "flipfile needs ffmpeg";
+    let winget = Path::new("winget");
+    if !runs(winget, "--version") {
+        ui::message(
+            ui::Icon::App,
+            NEEDS,
+            "ffmpeg is the free, open-source engine that does the converting.\n\n\
+             Download it from https://www.gyan.dev/ffmpeg/builds/ and put ffmpeg.exe in the flipfile folder \
+             (%LOCALAPPDATA%\\Programs\\flipfile).",
+            None,
+        );
+        return None;
+    }
+    let choice = ui::choose(
+        NEEDS,
+        "ffmpeg is the free, open-source engine that does the converting. \
+         flipfile can install it for you with Windows Package Manager.",
+        &[(INSTALL_FFMPEG, "Install ffmpeg\nFree, about 100 MB download")],
+    );
+    if choice != INSTALL_FFMPEG {
+        return None;
+    }
+    let child = crate::hidden(winget)
+        .args(["install", "--id", "Gyan.FFmpeg", "--exact", "--silent"])
+        .args(["--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let task = match child {
+        Ok(child) => Winget { child: std::sync::Mutex::new(child) },
+        Err(e) => {
+            ui::message(ui::Icon::Error, "Couldn't start Windows Package Manager", &e.to_string(), None);
+            return None;
+        }
+    };
+    ui::progress("Installing ffmpeg", "Downloading and installing. This can take a few minutes.", &task);
+    let status = task.child.lock().unwrap().wait();
+    if let Some(ffmpeg) = find_ffmpeg() {
+        return Some(ffmpeg);
+    }
+    let cancelled = status.as_ref().is_ok_and(|s| s.code() == Some(1)); // TerminateProcess exit code
+    if !cancelled {
+        let code = status.map(|s| format!("{:#x}", s.code().unwrap_or(-1) as u32)).unwrap_or_else(|e| e.to_string());
+        ui::message(
+            ui::Icon::Error,
+            "ffmpeg couldn't be installed",
+            "Windows Package Manager reported a problem. Try again later, or open a terminal and run:\n\
+             winget install Gyan.FFmpeg",
+            Some(&format!("winget exit code: {code}")),
+        );
+    }
+    None
 }
 
 #[cfg(test)]
@@ -259,6 +375,19 @@ mod tests {
         assert!(del.contains(
             r"[-HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.png\shell\FlipFile]"
         ));
+    }
+
+    #[test]
+    fn finds_ffmpeg_inside_winget_package_folders() {
+        let root = env::temp_dir().join(format!("flipfile-test-winget-{}", std::process::id()));
+        let bin = root.join("Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe").join("ffmpeg-8.0-full_build").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(root.join("Other.App_x").join("v1").join("bin")).unwrap();
+        std::fs::write(bin.join("ffmpeg.exe"), b"").unwrap();
+        std::fs::write(root.join("Other.App_x").join("v1").join("bin").join("ffmpeg.exe"), b"").unwrap();
+        assert_eq!(winget_ffmpeg_bins(&root), vec![bin.join("ffmpeg.exe")]);
+        assert!(winget_ffmpeg_bins(&root.join("missing")).is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

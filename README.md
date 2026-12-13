@@ -61,14 +61,13 @@ Sensible defaults, no settings to learn:
 
 ## Install
 
-1. **Get ffmpeg** (one time). Open a terminal and run:
-   ```
-   winget install Gyan.FFmpeg
-   ```
-2. **Download `flipfile.exe`** from [Releases](https://github.com/BouFicha/flipfile/releases).
-3. **Double-click it** and choose **Install**.
+1. **Download `flipfile.exe`** from [Releases](https://github.com/BouFicha/flipfile/releases).
+2. **Double-click it** and choose **Install**.
+3. If ffmpeg isn't on your PC yet, flipfile offers to install it (free, via Windows Package Manager). Click **Install ffmpeg**.
 
 That's it. Right-click a file and look for **Convert to**.
+
+Prefer to manage ffmpeg yourself? `winget install Gyan.FFmpeg`, Scoop, Chocolatey, or an `ffmpeg.exe` dropped into the flipfile folder all work. flipfile finds them even before you sign out and back in.
 
 flipfile installs for your account only, into `%LOCALAPPDATA%\Programs\flipfile`, so it needs no admin rights. It also appears in **Settings → Apps**. To update, download the new version and double-click it.
 
