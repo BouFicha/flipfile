@@ -3,12 +3,13 @@
 
 mod actions;
 mod convert;
+mod panel;
 mod setup;
 mod ui;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ flipfile: convert files from the Explorer right-click menu
 USAGE
   flipfile install              install for this user and add \"Convert to\" to the right-click menu
   flipfile uninstall            remove the menu, the Settings entry and the installed exe
+  flipfile open <file>...       pick an action in the Flip panel
   flipfile <action> <file>...   e.g. flipfile mp3 talk.mp4, flipfile small holiday.mov
 
 ACTIONS
@@ -88,6 +90,13 @@ fn main() -> ExitCode {
                     ui::message(ui::Icon::App, &msg, "", None);
                 }
             })
+        }
+        "open" => {
+            let files: Vec<PathBuf> = args[1..].iter().map(PathBuf::from).collect();
+            match panel::pick(&files) {
+                Some(action) => convert_files(action.id, &args[1..], false),
+                None => Ok(()),
+            }
         }
         target => convert_files(target, &args[1..], terminal),
     };
