@@ -68,6 +68,8 @@ fn main() -> ExitCode {
         .unwrap_or("")
         .to_ascii_lowercase();
     let result = match first.as_str() {
+        // installed and opened from Start: the drop zone. A downloaded copy: setup.
+        "" if !terminal && setup::running_installed() => open_panel(Vec::new()),
         "" if !terminal => setup::wizard(),
         "" | "help" | "-h" | "--help" => {
             print!("{HELP}");
@@ -91,13 +93,7 @@ fn main() -> ExitCode {
                 }
             })
         }
-        "open" => {
-            let files: Vec<PathBuf> = args[1..].iter().map(PathBuf::from).collect();
-            match panel::pick(&files) {
-                Some(action) => convert_files(action.id, &args[1..], false),
-                None => Ok(()),
-            }
-        }
+        "open" => open_panel(args[1..].iter().map(PathBuf::from).collect()),
         target => convert_files(target, &args[1..], terminal),
     };
     match result {
@@ -110,6 +106,19 @@ fn main() -> ExitCode {
             }
             ExitCode::FAILURE
         }
+    }
+}
+
+fn open_panel(files: Vec<PathBuf>) -> Result<(), String> {
+    if panel::hand_off(&files) {
+        return Ok(()); // another flipfile is showing the panel (or drop zone) and took our files
+    }
+    match panel::pick(files) {
+        Some((action, files)) => {
+            let files: Vec<OsString> = files.into_iter().map(OsString::from).collect();
+            convert_files(action.id, &files, false)
+        }
+        None => Ok(()),
     }
 }
 

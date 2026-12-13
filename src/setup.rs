@@ -15,8 +15,6 @@ const APP_KEY: &str =
     r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\flipfile";
 
 const INSTALL: i32 = 100;
-const REPAIR: i32 = 101;
-const UNINSTALL: i32 = 102;
 
 fn install_dir() -> Result<PathBuf, String> {
     env::var_os("LOCALAPPDATA")
@@ -32,7 +30,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
-fn running_installed() -> bool {
+pub fn running_installed() -> bool {
     match (env::current_exe(), installed_exe()) {
         (Ok(me), Ok(inst)) => same_file(&me, &inst),
         _ => false,
@@ -62,7 +60,43 @@ pub fn install() -> Result<String, String> {
         menu_reg(&exe_s, false),
         apps_reg(&exe_s, &dir.to_string_lossy(), size_kb, false)
     ))?;
-    Ok(format!("Installed to {}", exe.display()))
+    let note = match create_shortcuts(&exe) {
+        Ok(()) => String::new(),
+        Err(e) => format!("\n{e}"),
+    };
+    Ok(format!("Installed to {}{note}", exe.display()))
+}
+
+/// Start menu (opens the drop zone) and Send to (opens the panel with every selected file).
+fn shortcuts() -> Option<[PathBuf; 2]> {
+    let windows = PathBuf::from(env::var_os("APPDATA")?).join("Microsoft").join("Windows");
+    Some([
+        windows.join("Start Menu").join("Programs").join("flipfile.lnk"),
+        windows.join("SendTo").join("flipfile.lnk"),
+    ])
+}
+
+fn create_shortcuts(exe: &Path) -> Result<(), String> {
+    let [start, send_to] = shortcuts().ok_or("APPDATA is not set")?;
+    // paths travel in environment variables, so no quoting inside the script; no double quotes either
+    const SCRIPT: &str = "$w = New-Object -ComObject WScript.Shell; \
+        foreach ($l in @(@($env:FF_START, ''), @($env:FF_SENDTO, 'open'))) { \
+        $s = $w.CreateShortcut($l[0]); $s.TargetPath = $env:FF_EXE; $s.Arguments = $l[1]; \
+        $s.IconLocation = $env:FF_EXE + ',0'; $s.Description = 'Convert videos, audio and images'; $s.Save() }";
+    let ran = crate::hidden("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT])
+        .env("FF_EXE", exe)
+        .env("FF_START", &start)
+        .env("FF_SENDTO", &send_to)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    match ran && start.is_file() && send_to.is_file() {
+        true => Ok(()),
+        false => Err("The Start menu and Send to shortcuts couldn't be created.".into()),
+    }
 }
 
 /// Remove the menu, the Apps entry, and the installed exe. Deletes nothing flipfile didn't create.
@@ -72,6 +106,9 @@ pub fn uninstall() -> Result<String, String> {
         menu_reg("", true),
         apps_reg("", "", 0, true)
     ))?;
+    for link in shortcuts().into_iter().flatten() {
+        let _ = std::fs::remove_file(link); // ours: fixed names we created
+    }
     let (dir, exe) = (install_dir()?, installed_exe()?);
     if running_installed() {
         // a running exe can't delete itself: let a hidden cmd do it once we've exited.
@@ -94,26 +131,9 @@ pub fn uninstall() -> Result<String, String> {
     Ok("flipfile was removed.".into())
 }
 
-/// Double-click with no arguments: offer install / update, or repair / uninstall.
+/// A downloaded copy, double-clicked: offer install or update. (The installed copy opens the drop zone.)
 pub fn wizard() -> Result<(), String> {
     let version = env!("CARGO_PKG_VERSION");
-    if running_installed() {
-        let choice = ui::choose(
-            &format!("flipfile {version} is installed"),
-            "Right-click a video, audio or image file and choose Convert to.\n\
-             On Windows 11 it's under Show more options.",
-            &[
-                (REPAIR, "Repair\nAdd the right-click menu again"),
-                (UNINSTALL, "Uninstall\nRemove the menu and flipfile"),
-            ],
-        );
-        match choice {
-            REPAIR => done(install()?),
-            UNINSTALL => done(uninstall()?),
-            _ => {}
-        }
-        return Ok(());
-    }
     let update = installed_exe()?.is_file();
     let (heading, button) = if update {
         (
@@ -128,8 +148,9 @@ pub fn wizard() -> Result<(), String> {
     };
     let choice = ui::choose(
         heading,
-        "flipfile adds \"Convert to\" to the right-click menu of videos, audio files and images. \
-         Converted files are saved next to the original, and nothing is ever overwritten.",
+        "Right-click a video, audio or image and choose Open in flipfile\u{2026}: make it smaller, \
+         remove the sound or hidden photo data, or change its format. New files are saved next to \
+         the original, and nothing is ever overwritten.",
         &[(INSTALL, &button)],
     );
     if choice == INSTALL {
@@ -140,17 +161,16 @@ pub fn wizard() -> Result<(), String> {
         ui::message(
             ui::Icon::App,
             "flipfile is ready",
-            "Right-click any video, audio or image file and choose Convert to.\n\
-             On Windows 11 it's under Show more options.",
+            "Right-click any video, audio or image and choose Open in flipfile\u{2026} or Convert to. \
+             On Windows 11 they're under Show more options.\n\n\
+             You can also select several files and use Send to \u{2192} flipfile, or open flipfile \
+             from Start and drop files on it.",
             None,
         );
     }
     Ok(())
 }
 
-fn done(msg: String) {
-    ui::message(ui::Icon::App, &msg, "", None);
-}
 
 fn import_reg(script: &str) -> Result<(), String> {
     let path = env::temp_dir().join(format!("flipfile-{}.reg", std::process::id()));

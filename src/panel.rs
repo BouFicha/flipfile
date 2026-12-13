@@ -3,20 +3,29 @@
 
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::actions::{ACTIONS, Action, Kind, Out, kind_of};
 use crate::ui::wide;
 
 pub const CLASS: &str = "flipfile.panel";
+const MUTEX: &str = r"Local\flipfile.panel";
+/// Tags our WM_COPYDATA hand-off.
+const HANDOFF: usize = 0xF11F;
+/// The single-instance mutex, held while this process owns the panel.
+static OWNER: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
 
 // Layout in device-independent pixels (96 dpi).
 const WIDTH: i32 = 380;
@@ -121,6 +130,9 @@ struct Item {
 }
 
 struct Panel {
+    files: Vec<PathBuf>,
+    /// Opened without files (from Start): a drop zone that stays open until closed.
+    sticky: bool,
     title: String,
     subtitle: String,
     /// Actions that work on every selected file, in menu order.
@@ -154,6 +166,9 @@ fn human_size(bytes: u64) -> String {
 
 /// Title and subtitle for the header, e.g. ("holiday.mov", "Video · 8.1 MB").
 fn describe(files: &[PathBuf]) -> (String, String) {
+    if files.is_empty() {
+        return ("Drop files here".into(), "Videos, audio and images. Nothing is uploaded.".into());
+    }
     let bytes: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
     let kinds: Vec<Option<Kind>> = files.iter().map(|f| kind_of(f)).collect();
     let same = kinds.windows(2).all(|w| w[0] == w[1]);
@@ -175,6 +190,9 @@ fn describe(files: &[PathBuf]) -> (String, String) {
 
 /// Actions that work on every file. Format changes stay if at least one file isn't already in it.
 fn common_actions(files: &[PathBuf]) -> Vec<&'static Action> {
+    if files.is_empty() {
+        return Vec::new();
+    }
     ACTIONS
         .iter()
         .filter(|a| files.iter().all(|f| kind_of(f).is_some_and(|k| a.kinds.contains(&k))))
@@ -185,6 +203,25 @@ fn common_actions(files: &[PathBuf]) -> Vec<&'static Action> {
 impl Panel {
     fn s(&self, v: i32) -> i32 {
         v * self.dpi as i32 / 96
+    }
+
+    /// Add files (dropped or handed over by another flipfile), skipping ones already listed.
+    fn add_files(&mut self, more: impl IntoIterator<Item = PathBuf>) {
+        for f in more {
+            if !self.files.contains(&f) {
+                self.files.push(f);
+            }
+        }
+        (self.title, self.subtitle) = describe(&self.files);
+        self.all = common_actions(&self.files);
+        self.supported = self.files.iter().all(|f| kind_of(f).is_some());
+        self.filter.clear();
+        self.sel = 0;
+    }
+
+    fn close_rect(&self) -> RECT {
+        let w = self.size.0;
+        RECT { left: w - self.s(42), top: self.s(14), right: w - self.s(12), bottom: self.s(44) }
     }
 
     fn visible(&self) -> Vec<&'static Action> {
@@ -240,7 +277,7 @@ impl Panel {
         }
         if self.items.is_empty() {
             self.empty_y = Some(y);
-            y += self.s(56);
+            y += self.s(if self.files.is_empty() { 150 } else { 56 });
         }
         self.sel = self.sel.min(self.items.len().saturating_sub(1));
         self.size = (w, y + self.s(FOOTER));
@@ -300,7 +337,23 @@ impl Panel {
                 }
             }
 
-            if let Some(y) = self.empty_y {
+            let close = self.close_rect();
+            text(dc, self.fonts.glyph, t.muted, "\u{E711}", close, DT_CENTER);
+            if let (Some(y), true) = (self.empty_y, self.files.is_empty()) {
+                let zone = RECT { left: s(16), top: y + s(4), right: w - s(16), bottom: y + s(140) };
+                let pen = CreatePen(PS_DOT, 1, t.muted);
+                let old_p = SelectObject(dc, pen as HGDIOBJ);
+                let old_b = SelectObject(dc, GetStockObject(NULL_BRUSH));
+                RoundRect(dc, zone.left, zone.top, zone.right, zone.bottom, s(12), s(12));
+                SelectObject(dc, old_p);
+                SelectObject(dc, old_b);
+                DeleteObject(pen as HGDIOBJ);
+                text(dc, self.fonts.big_glyph, t.accent, "\u{E896}", RECT { top: zone.top + s(24), bottom: zone.top + s(64), ..zone }, DT_CENTER);
+                text(dc, self.fonts.body, t.text, "Drag videos, audio or images here",
+                     RECT { top: zone.top + s(70), bottom: zone.top + s(94), ..zone }, DT_CENTER);
+                text(dc, self.fonts.small, t.muted, "or right-click a file \u{2192} Open in flipfile\u{2026}",
+                     RECT { top: zone.top + s(94), bottom: zone.top + s(116), ..zone }, DT_CENTER);
+            } else if let Some(y) = self.empty_y {
                 let msg = match (self.all.is_empty(), self.supported) {
                     (true, true) => "These files have nothing in common. Try one kind at a time.".to_string(),
                     (true, false) => "flipfile can't work with these files yet.".to_string(),
@@ -393,7 +446,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_LBUTTONUP => {
-            if let Some(i) = p.hit(x, y) {
+            let c = p.close_rect();
+            if x >= c.left && x < c.right && y >= c.top && y < c.bottom {
+                close(hwnd, p);
+            } else if let Some(i) = p.hit(x, y) {
                 p.chosen = Some(p.items[i].action);
                 close(hwnd, p);
             }
@@ -424,7 +480,43 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             p.sel = 0;
             relayout(hwnd, p);
         }
-        WM_ACTIVATE if (wp & 0xFFFF) as u32 == WA_INACTIVE => close(hwnd, p), // clicked elsewhere
+        // clicked elsewhere: a popup goes away, the drop zone stays
+        WM_ACTIVATE if (wp & 0xFFFF) as u32 == WA_INACTIVE && !p.sticky => close(hwnd, p),
+        // the drop zone can be dragged around by its header
+        WM_NCHITTEST if p.sticky => {
+            let mut pt = POINT { x, y };
+            unsafe { ScreenToClient(hwnd, &mut pt) };
+            let c = p.close_rect();
+            let on_close = pt.x >= c.left && pt.x < c.right && pt.y >= c.top && pt.y < c.bottom;
+            return if pt.y < p.s(HEADER) && !on_close { HTCAPTION as LRESULT } else { HTCLIENT as LRESULT };
+        }
+        WM_DROPFILES => {
+            let drop = wp as HDROP;
+            let count = unsafe { DragQueryFileW(drop, u32::MAX, null_mut(), 0) };
+            let files: Vec<PathBuf> = (0..count)
+                .map(|i| {
+                    let len = unsafe { DragQueryFileW(drop, i, null_mut(), 0) } as usize;
+                    let mut buf = vec![0u16; len + 1];
+                    unsafe { DragQueryFileW(drop, i, buf.as_mut_ptr(), buf.len() as u32) };
+                    PathBuf::from(String::from_utf16_lossy(&buf[..len]))
+                })
+                .collect();
+            unsafe { DragFinish(drop) };
+            p.add_files(files);
+            relayout(hwnd, p);
+            unsafe { SetForegroundWindow(hwnd) };
+        }
+        WM_COPYDATA => {
+            // SAFETY: WM_COPYDATA's lParam is a COPYDATASTRUCT valid for this call.
+            let cds = unsafe { &*(lp as *const COPYDATASTRUCT) };
+            if cds.dwData != HANDOFF || p.closing {
+                return 0;
+            }
+            let data = unsafe { std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2) };
+            p.add_files(String::from_utf16_lossy(data).split('\n').filter(|l| !l.is_empty()).map(PathBuf::from));
+            relayout(hwnd, p);
+            return 1;
+        }
         WM_DPICHANGED => {
             p.dpi = ((wp >> 16) & 0xFFFF) as u32;
             p.fonts.delete();
@@ -437,8 +529,35 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     0
 }
 
-/// Show the panel for `files` at the cursor. Returns the chosen action, or None if dismissed.
-pub fn pick(files: &[PathBuf]) -> Option<&'static Action> {
+/// Give `files` to a panel another flipfile process is showing (Explorer starts one process per
+/// selected file). Returns false if this process should show the panel itself.
+pub fn hand_off(files: &[PathBuf]) -> bool {
+    let name = wide(MUTEX);
+    unsafe {
+        let mutex = CreateMutexW(null(), 0, name.as_ptr());
+        if GetLastError() != ERROR_ALREADY_EXISTS {
+            OWNER.store(mutex, Ordering::SeqCst);
+            return false;
+        }
+        CloseHandle(mutex);
+    }
+    let joined: Vec<u16> = files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>().join("\n").encode_utf16().collect();
+    let cds = COPYDATASTRUCT { dwData: HANDOFF, cbData: (joined.len() * 2) as u32, lpData: joined.as_ptr() as *mut _ };
+    let class = wide(CLASS);
+    // the owner may still be creating its window: retry for a moment
+    for _ in 0..75 {
+        let hwnd = unsafe { FindWindowW(class.as_ptr(), null()) };
+        if !hwnd.is_null() && unsafe { SendMessageW(hwnd, WM_COPYDATA, 0, &cds as *const _ as LPARAM) } == 1 {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+/// Show the panel for `files` at the cursor, or an empty drop zone if there are none.
+/// Returns the chosen action and every file it applies to, or None if dismissed.
+pub fn pick(files: Vec<PathBuf>) -> Option<(&'static Action, Vec<PathBuf>)> {
     let class = wide(CLASS);
     let title = wide("flipfile");
     unsafe {
@@ -456,18 +575,24 @@ pub fn pick(files: &[PathBuf]) -> Option<&'static Action> {
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
-        let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class.as_ptr(), title.as_ptr(), WS_POPUP,
+        let sticky = files.is_empty();
+        // the drop zone gets a taskbar button; the popup doesn't
+        let ex = if sticky { WS_EX_TOPMOST } else { WS_EX_TOPMOST | WS_EX_TOOLWINDOW };
+        let hwnd = CreateWindowExW(ex, class.as_ptr(), title.as_ptr(), WS_POPUP,
                                    pt.x, pt.y, 1, 1, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() {
             return None;
         }
+        DragAcceptFiles(hwnd, 1);
         let dpi = GetDpiForWindow(hwnd).max(96);
-        let (title, subtitle) = describe(files);
+        let (title, subtitle) = describe(&files);
         let panel = Box::into_raw(Box::new(Panel {
+            all: common_actions(&files),
+            supported: files.iter().all(|f| kind_of(f).is_some()),
+            files,
+            sticky,
             title,
             subtitle,
-            all: common_actions(files),
-            supported: files.iter().all(|f| kind_of(f).is_some()),
             filter: String::new(),
             items: Vec::new(),
             sel: 0,
@@ -490,8 +615,12 @@ pub fn pick(files: &[PathBuf]) -> Option<&'static Action> {
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
         let wa = mi.rcWork;
-        let x = (pt.x - (*panel).s(24)).clamp(wa.left, (wa.right - w).max(wa.left));
-        let y = (pt.y - (*panel).s(20)).clamp(wa.top, (wa.bottom - h).max(wa.top));
+        let (x, y) = match sticky {
+            true => ((wa.left + wa.right - w) / 2, (wa.top + wa.bottom - h) / 3),
+            false => (pt.x - (*panel).s(24), pt.y - (*panel).s(20)),
+        };
+        let x = x.clamp(wa.left, (wa.right - w).max(wa.left));
+        let y = y.clamp(wa.top, (wa.bottom - h).max(wa.top));
         let corner = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &corner as *const _ as *const _, 4);
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
@@ -506,7 +635,13 @@ pub fn pick(files: &[PathBuf]) -> Option<&'static Action> {
         let panel = Box::from_raw(panel);
         panel.fonts.delete();
         DestroyIcon(panel.icon);
-        panel.chosen
+        // let the next "Open in flipfile…" show its own panel while we convert
+        let owner = OWNER.swap(null_mut(), Ordering::SeqCst);
+        if !owner.is_null() {
+            CloseHandle(owner);
+        }
+        let files = panel.files;
+        panel.chosen.map(|a| (a, files))
     }
 }
 
@@ -528,6 +663,7 @@ mod tests {
         assert_eq!(video_and_audio, vec!["mp3", "wav"]);
         assert!(ids(&["a.mp4", "b.png"]).is_empty());
         assert!(ids(&["notes.txt"]).is_empty());
+        assert!(ids(&[]).is_empty(), "empty drop zone offers actions");
     }
 
     #[test]

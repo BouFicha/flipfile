@@ -37,9 +37,20 @@ Converting a file shouldn't mean googling "mov to mp4 free", uploading your priv
 - **Safe**: the result goes next to the original. Existing files are never overwritten (`clip.mp3` becomes `clip (1).mp3`).
 - **Clean**: installs for your user only (no admin), and `flipfile uninstall` removes every registry key it added.
 
+## Four ways in
+
+| Do this | You get |
+| --- | --- |
+| Right-click a file → **Open in flipfile…** | The Flip panel, at your cursor |
+| Right-click a file → **Convert to ›** | Every action in a classic submenu, one click |
+| Select many files → **Send to → flipfile** | One panel for all of them |
+| Open **flipfile** from Start | A drop zone: drag files onto it |
+
+Selected 20 files and chose *Open in flipfile…*? You still get **one** panel, not twenty.
+
 ## The Flip panel
 
-Right-click a file and choose **Open in flipfile…** to get a small panel right at your cursor: the file, its size, every quick action with a one-line explanation, and the formats it can become.
+A small panel right at your cursor: the file, its size, every quick action with a one-line explanation, and the formats it can become.
 
 - **Type to search**: `small`, `noise`, `gif`…
 - **Arrows + Enter** to pick, **Esc** or click away to close
@@ -113,8 +124,8 @@ In PowerShell and cmd the prompt may come back before the output, because flipfi
 
 ## Uninstall
 
-**Settings → Apps → flipfile → Uninstall.** Or double-click flipfile again and choose **Uninstall**, or run `flipfile uninstall`.
-This removes the menu, the Settings entry and the installed exe. Your converted files stay.
+**Settings → Apps → flipfile → Uninstall**, or run `flipfile uninstall`.
+This removes the menu, the Start menu and Send to shortcuts, the Settings entry and the installed exe. Your converted files stay.
 
 ## How it works
 
