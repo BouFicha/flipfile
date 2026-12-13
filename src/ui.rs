@@ -11,6 +11,26 @@ use windows_sys::core::{HRESULT, PCWSTR};
 
 use crate::convert::Job;
 
+/// Something long-running the progress dialog can watch and cancel.
+pub trait Task {
+    /// 0..=100, or None to show an indeterminate bar.
+    fn percent(&self) -> Option<u32>;
+    fn is_finished(&self) -> bool;
+    fn cancel(&self);
+}
+
+impl Task for Job {
+    fn percent(&self) -> Option<u32> {
+        Job::percent(self)
+    }
+    fn is_finished(&self) -> bool {
+        Job::is_finished(self)
+    }
+    fn cancel(&self) {
+        Job::cancel(self)
+    }
+}
+
 const TITLE: &str = "flipfile";
 
 pub enum Icon {
@@ -86,13 +106,13 @@ pub fn choose(heading: &str, body: &str, buttons: &[(i32, &str)]) -> i32 {
 }
 
 struct ProgressCtx<'a> {
-    job: &'a Job,
+    job: &'a dyn Task,
     shown: Cell<Option<u32>>,
 }
 
 /// Progress dialog for `job`. Returns when the job finishes, or right after the user cancels it.
-pub fn progress(heading: &str, job: &Job) {
-    let (title, heading, body) = (wide(TITLE), wide(heading), wide("Starting…"));
+pub fn progress(heading: &str, body: &str, job: &dyn Task) {
+    let (title, heading, body) = (wide(TITLE), wide(heading), wide(body));
     let ctx = ProgressCtx {
         job,
         shown: Cell::new(None),

@@ -103,11 +103,17 @@ fn convert_files(target: &str, files: &[OsString], terminal: bool) -> Result<(),
     if files.is_empty() {
         return Err("No input files given.".into());
     }
-    let Some(ffmpeg) = setup::find_ffmpeg() else {
-        return Err("ffmpeg isn't installed. flipfile uses it (free) to convert files.\n\n\
-                    Install it with \"winget install Gyan.FFmpeg\", or put ffmpeg.exe next to flipfile.exe, \
-                    then try again."
-            .into());
+    let ffmpeg = match setup::find_ffmpeg() {
+        Some(ffmpeg) => ffmpeg,
+        None if terminal => {
+            return Err("ffmpeg isn't installed. flipfile uses it (free) to convert files.\n\
+                        Install it with \"winget install Gyan.FFmpeg\", or put ffmpeg.exe next to flipfile.exe."
+                .into());
+        }
+        None => match setup::offer_ffmpeg() {
+            Some(ffmpeg) => ffmpeg,
+            None => return Ok(()), // the dialogs already explained
+        },
     };
     let mut failed = 0;
     for file in files {
@@ -156,10 +162,7 @@ fn with_dialog(
         }
         if !job.is_finished() {
             let name = input.file_name().unwrap_or_default().to_string_lossy();
-            ui::progress(
-                &format!("Converting {name} to {}", target.to_uppercase()),
-                job,
-            );
+            ui::progress(&format!("Converting {name} to {}", target.to_uppercase()), "Starting…", job);
         }
         worker
             .join()
