@@ -10,6 +10,7 @@ use crate::actions::{ACTIONS, KINDS};
 use crate::ui;
 
 const VERB: &str = "FlipFile";
+const OPEN_VERB: &str = "FlipFileOpen";
 const APP_KEY: &str =
     r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\flipfile";
 
@@ -186,10 +187,19 @@ fn menu_reg(exe: &str, remove: bool) -> String {
             let key = format!(
                 r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.{ext}\shell\{VERB}"
             );
-            r += &format!("\r\n[-{key}]\r\n");
+            let open_key = format!(
+                r"HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.{ext}\shell\{OPEN_VERB}"
+            );
+            r += &format!("\r\n[-{key}]\r\n\r\n[-{open_key}]\r\n");
             if remove {
                 continue;
             }
+            let open_cmd = format!("\"{exe}\" open \"%1\"");
+            r += &format!(
+                "\r\n[{open_key}]\r\n\"MUIVerb\"=\"Open in flipfile…\"\r\n\"Icon\"=\"{}\"\r\n\r\n[{open_key}\\command]\r\n@=\"{}\"\r\n",
+                esc(exe),
+                esc(&open_cmd)
+            );
             r += &format!(
                 "\r\n[{key}]\r\n\"MUIVerb\"=\"Convert to\"\r\n\"SubCommands\"=\"\"\r\n\"Icon\"=\"{}\"\r\n",
                 esc(exe)
@@ -380,11 +390,13 @@ mod tests {
         assert!(r.contains(r"\.mp4\shell\FlipFile\shell\00-small]"));
         assert!(r.contains(r"\.mp4\shell\FlipFile\shell\15-mp3]"));
         assert!(r.contains(r#""MUIVerb"="Remove location & camera info""#));
+        assert!(r.contains(r#"@="\"C:\\Tools\\flipfile.exe\" open \"%1\"""#));
         // the separator sits on the first format, once per extension
         let mp4_menu = r.split(r"[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.mkv\shell\FlipFile]").next().unwrap();
         assert_eq!(mp4_menu.matches("CommandFlags").count(), 1);
         let del = menu_reg("", true);
         assert!(del.contains(r"[-HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.png\shell\FlipFile]"));
+        assert!(del.contains(r"[-HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.png\shell\FlipFileOpen]"));
         assert!(!del.contains("MUIVerb"));
     }
 

@@ -37,6 +37,15 @@ Converting a file shouldn't mean googling "mov to mp4 free", uploading your priv
 - **Safe**: the result goes next to the original. Existing files are never overwritten (`clip.mp3` becomes `clip (1).mp3`).
 - **Clean**: installs for your user only (no admin), and `flipfile uninstall` removes every registry key it added.
 
+## The Flip panel
+
+Right-click a file and choose **Open in flipfile…** to get a small panel right at your cursor: the file, its size, every quick action with a one-line explanation, and the formats it can become.
+
+- **Type to search**: `small`, `noise`, `gif`…
+- **Arrows + Enter** to pick, **Esc** or click away to close
+- Follows Windows light and dark mode, sharp on any display scale
+- Opens in about 50 ms. It's a native window, not a web page.
+
 ## What it does
 
 **Quick actions**: say what you want, not which codec.
