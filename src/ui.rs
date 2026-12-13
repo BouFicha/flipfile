@@ -50,7 +50,11 @@ fn show(c: &TASKDIALOGCONFIG) -> i32 {
 /// A message with a Close button and optional collapsible details.
 pub fn message(icon: Icon, heading: &str, body: &str, details: Option<&str>) {
     let (title, heading, body) = (wide(TITLE), wide(heading), wide(body));
-    let (details, more, less) = (wide(details.unwrap_or("")), wide("Details"), wide("Hide details"));
+    let (details, more, less) = (
+        wide(details.unwrap_or("")),
+        wide("Details"),
+        wide("Hide details"),
+    );
     let mut c = config(&icon, &title, &heading, &body);
     c.dwCommonButtons = TDCBF_CLOSE_BUTTON;
     if !details.is_empty() && details[0] != 0 {
@@ -61,6 +65,26 @@ pub fn message(icon: Icon, heading: &str, body: &str, details: Option<&str>) {
     show(&c);
 }
 
+/// Command-link buttons (`"Label\nNote"`) plus Close. Returns the chosen id, or IDCLOSE/IDCANCEL.
+pub fn choose(heading: &str, body: &str, buttons: &[(i32, &str)]) -> i32 {
+    let (title, heading, body) = (wide(TITLE), wide(heading), wide(body));
+    let texts: Vec<Vec<u16>> = buttons.iter().map(|(_, t)| wide(t)).collect();
+    let items: Vec<TASKDIALOG_BUTTON> = buttons
+        .iter()
+        .zip(&texts)
+        .map(|((id, _), t)| TASKDIALOG_BUTTON {
+            nButtonID: *id,
+            pszButtonText: t.as_ptr(),
+        })
+        .collect();
+    let mut c = config(&Icon::App, &title, &heading, &body);
+    c.dwFlags |= TDF_USE_COMMAND_LINKS;
+    c.dwCommonButtons = TDCBF_CLOSE_BUTTON;
+    c.cButtons = items.len() as u32;
+    c.pButtons = items.as_ptr();
+    show(&c)
+}
+
 struct ProgressCtx<'a> {
     job: &'a Job,
     shown: Cell<Option<u32>>,
@@ -69,7 +93,10 @@ struct ProgressCtx<'a> {
 /// Progress dialog for `job`. Returns when the job finishes, or right after the user cancels it.
 pub fn progress(heading: &str, job: &Job) {
     let (title, heading, body) = (wide(TITLE), wide(heading), wide("Starting…"));
-    let ctx = ProgressCtx { job, shown: Cell::new(None) };
+    let ctx = ProgressCtx {
+        job,
+        shown: Cell::new(None),
+    };
     let mut c = config(&Icon::App, &title, &heading, &body);
     c.dwFlags |= TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_CALLBACK_TIMER;
     c.dwCommonButtons = TDCBF_CANCEL_BUTTON;
@@ -79,10 +106,17 @@ pub fn progress(heading: &str, job: &Job) {
     show(&c);
 }
 
-unsafe extern "system" fn on_progress(hwnd: HWND, msg: u32, _: WPARAM, _: LPARAM, data: isize) -> HRESULT {
+unsafe extern "system" fn on_progress(
+    hwnd: HWND,
+    msg: u32,
+    _: WPARAM,
+    _: LPARAM,
+    data: isize,
+) -> HRESULT {
     // SAFETY: `data` is the ProgressCtx owned by `progress`, alive for the dialog's lifetime.
     let ctx = unsafe { &*(data as *const ProgressCtx) };
-    let send = |m: TASKDIALOG_MESSAGES, w: usize, l: isize| unsafe { SendMessageW(hwnd, m as u32, w, l) };
+    let send =
+        |m: TASKDIALOG_MESSAGES, w: usize, l: isize| unsafe { SendMessageW(hwnd, m as u32, w, l) };
     match msg as TASKDIALOG_NOTIFICATIONS {
         TDN_CREATED => {
             send(TDM_SET_PROGRESS_BAR_MARQUEE, 1, 30);
@@ -98,7 +132,11 @@ unsafe extern "system" fn on_progress(hwnd: HWND, msg: u32, _: WPARAM, _: LPARAM
                 ctx.shown.set(Some(p));
                 send(TDM_SET_PROGRESS_BAR_POS, p as usize, 0);
                 let text = wide(&format!("{p}%"));
-                send(TDM_SET_ELEMENT_TEXT, TDE_CONTENT as usize, text.as_ptr() as isize);
+                send(
+                    TDM_SET_ELEMENT_TEXT,
+                    TDE_CONTENT as usize,
+                    text.as_ptr() as isize,
+                );
             }
         }
         TDN_BUTTON_CLICKED if !ctx.job.is_finished() => ctx.job.cancel(),

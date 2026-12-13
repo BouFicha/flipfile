@@ -17,8 +17,8 @@ const HELP: &str = "\
 flipfile: convert files from the Explorer right-click menu
 
 USAGE
-  flipfile install              add \"Convert to\" to the right-click menu (current user)
-  flipfile uninstall            remove it again
+  flipfile install              install for this user and add \"Convert to\" to the right-click menu
+  flipfile uninstall            remove the menu, the Settings entry and the installed exe
   flipfile <format> <file>...   convert files, e.g. flipfile mp3 talk.mp4
 
 Output goes next to the input. Existing files are never overwritten.
@@ -41,7 +41,9 @@ pub fn hidden(program: impl AsRef<OsStr>) -> Command {
 /// Explorer starts us with no standard handles and no console, so it gets dialogs instead.
 fn attach_terminal() -> bool {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
     let out = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
     let redirected = !out.is_null() && out != INVALID_HANDLE_VALUE;
     redirected || unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 }
@@ -50,18 +52,13 @@ fn attach_terminal() -> bool {
 fn main() -> ExitCode {
     let terminal = attach_terminal();
     let args: Vec<OsString> = env::args_os().skip(1).collect();
-    let first = args.first().and_then(|a| a.to_str()).unwrap_or("").to_ascii_lowercase();
+    let first = args
+        .first()
+        .and_then(|a| a.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let result = match first.as_str() {
-        "" if !terminal => {
-            ui::message(
-                ui::Icon::App,
-                "Right-click. Convert. Done.",
-                "Right-click a video, audio or image file and choose Convert to.\n\n\
-                 To add the menu, run \"flipfile install\" in a terminal.",
-                None,
-            );
-            Ok(())
-        }
+        "" if !terminal => setup::wizard(),
         "" | "help" | "-h" | "--help" => {
             print!("{HELP}");
             Ok(())
@@ -70,13 +67,20 @@ fn main() -> ExitCode {
             println!("flipfile {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "install" | "uninstall" => setup::menu(first == "uninstall").map(|msg| {
-            if terminal {
-                println!("{msg}");
+        "install" | "uninstall" => {
+            let done = if first == "install" {
+                setup::install()
             } else {
-                ui::message(ui::Icon::App, "Done", &msg, None);
-            }
-        }),
+                setup::uninstall()
+            };
+            done.map(|msg| {
+                if terminal {
+                    println!("{msg}");
+                } else {
+                    ui::message(ui::Icon::App, &msg, "", None);
+                }
+            })
+        }
         target => convert_files(target, &args[1..], terminal),
     };
     match result {
@@ -138,7 +142,12 @@ fn convert_files(target: &str, files: &[OsString], terminal: bool) -> Result<(),
 }
 
 /// Run the job; show a progress dialog only if it takes longer than a blink.
-fn with_dialog(ffmpeg: &Path, input: &Path, target: &str, job: &Job) -> Result<std::path::PathBuf, Error> {
+fn with_dialog(
+    ffmpeg: &Path,
+    input: &Path,
+    target: &str,
+    job: &Job,
+) -> Result<std::path::PathBuf, Error> {
     std::thread::scope(|s| {
         let worker = s.spawn(|| convert::run(ffmpeg, input, target, job));
         let start = Instant::now();
@@ -147,8 +156,13 @@ fn with_dialog(ffmpeg: &Path, input: &Path, target: &str, job: &Job) -> Result<s
         }
         if !job.is_finished() {
             let name = input.file_name().unwrap_or_default().to_string_lossy();
-            ui::progress(&format!("Converting {name} to {}", target.to_uppercase()), job);
+            ui::progress(
+                &format!("Converting {name} to {}", target.to_uppercase()),
+                job,
+            );
         }
-        worker.join().unwrap_or(Err(Error::Start("worker crashed".into())))
+        worker
+            .join()
+            .unwrap_or(Err(Error::Start("worker crashed".into())))
     })
 }

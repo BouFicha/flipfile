@@ -65,14 +65,12 @@ Sensible defaults, no settings to learn:
    ```
    winget install Gyan.FFmpeg
    ```
-   Or put `ffmpeg.exe` in the same folder as `flipfile.exe` for a fully portable setup.
-2. **Download `flipfile.exe`** from [Releases](https://github.com/BouFicha/flipfile/releases) and move it somewhere permanent, for example `C:\Tools\flipfile.exe`.
-3. **Add the menu**. Open a terminal in that folder and run:
-   ```
-   flipfile install
-   ```
+2. **Download `flipfile.exe`** from [Releases](https://github.com/BouFicha/flipfile/releases).
+3. **Double-click it** and choose **Install**.
 
 That's it. Right-click a file and look for **Convert to**.
+
+flipfile installs for your account only, into `%LOCALAPPDATA%\Programs\flipfile`, so it needs no admin rights. It also appears in **Settings → Apps**. To update, download the new version and double-click it.
 
 > **Windows 11:** the classic menu entries live under **Show more options** (or hold **Shift** while right-clicking).
 
@@ -90,15 +88,12 @@ In PowerShell and cmd the prompt may come back before the output, because flipfi
 
 ## Uninstall
 
-```
-flipfile uninstall
-```
-
-Then delete the exe. Nothing else is left behind.
+**Settings → Apps → flipfile → Uninstall.** Or double-click flipfile again and choose **Uninstall**, or run `flipfile uninstall`.
+This removes the menu, the Settings entry and the installed exe. Your converted files stay.
 
 ## How it works
 
-`flipfile install` writes a small registry script and imports it with `reg.exe`. For each supported extension it adds a cascading menu under
+Install copies the exe to `%LOCALAPPDATA%\Programs\flipfile`, then imports a small registry script with `reg.exe`: an entry under `HKEY_CURRENT_USER\…\Uninstall\flipfile` for Settings → Apps, and, for each supported extension, a cascading menu under
 `HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.<ext>\shell\FlipFile`.
 Each menu item runs `flipfile.exe <format> "<file>"`, which calls ffmpeg with the preset for that format and writes the result next to the original.
 
