@@ -2,7 +2,7 @@
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="BouFicha.flipfile" version="1.0.0.0"/>
+  <assemblyIdentity type="win32" name="tinywinapps.flipfile" version="1.0.0.0"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
   </trustInfo>
@@ -35,7 +35,7 @@ fn main() {
     res.set_icon("assets/flipfile.ico")
         .set("ProductName", "flipfile")
         .set("FileDescription", "flipfile")
-        .set("CompanyName", "BouFicha")
+        .set("CompanyName", "tinywinapps")
         .set("LegalCopyright", "MIT License")
         .set_manifest(MANIFEST);
     res.compile().expect("embedding Windows resources (needs rc.exe from the Windows SDK)");

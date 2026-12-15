@@ -7,7 +7,7 @@
 <p align="center"><b>Right-click. Convert. Done.</b></p>
 
 <p align="center">
-  <a href="https://github.com/BouFicha/flipfile/actions/workflows/ci.yml"><img src="https://github.com/BouFicha/flipfile/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+  <a href="https://github.com/tinywinapps/flipfile/actions/workflows/ci.yml"><img src="https://github.com/tinywinapps/flipfile/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FF5A1F.svg" alt="license: MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-16161D.svg" alt="Windows 10 | 11">
 </p>
@@ -97,7 +97,7 @@ Sensible defaults, no settings to learn:
 
 ## Install
 
-1. **Download `flipfile.exe`** from [Releases](https://github.com/BouFicha/flipfile/releases).
+1. **Download `flipfile.exe`** from [Releases](https://github.com/tinywinapps/flipfile/releases).
 2. **Double-click it** and choose **Install**.
 3. If ffmpeg isn't on your PC yet, flipfile offers to install it (free, via Windows Package Manager). Click **Install ffmpeg**.
 
@@ -140,7 +140,7 @@ No console window opens. Quick jobs (most images) just finish. Longer ones show 
 Requires [Rust](https://rustup.rs) and the Windows SDK (for `rc.exe`, which embeds the icon). The only dependency is `windows-sys`.
 
 ```
-git clone https://github.com/BouFicha/flipfile
+git clone https://github.com/tinywinapps/flipfile
 cd flipfile
 cargo test
 cargo build --release   # target\release\flipfile.exe
@@ -148,7 +148,7 @@ cargo build --release   # target\release\flipfile.exe
 
 ## Roadmap
 
-See [docs/PLAN.md](docs/PLAN.md) and the [milestones](https://github.com/BouFicha/flipfile/milestones).
+See [docs/PLAN.md](docs/PLAN.md) and the [milestones](https://github.com/tinywinapps/flipfile/milestones).
 
 - **1.0** (out now): quick actions, the Flip panel, four ways in, double-click setup, one-click ffmpeg install, clean uninstall
 - **Next**: documents → PDF, `winget install`, a global hotkey, the Windows 11 compact menu
