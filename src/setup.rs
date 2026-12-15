@@ -252,11 +252,11 @@ fn apps_reg(exe: &str, dir: &str, size_kb: u64, remove: bool) -> String {
         "\r\n[{APP_KEY}]\r\n\
          \"DisplayName\"=\"flipfile\"\r\n\
          \"DisplayVersion\"=\"{}\"\r\n\
-         \"Publisher\"=\"BouFicha\"\r\n\
+         \"Publisher\"=\"tinywinapps\"\r\n\
          \"DisplayIcon\"=\"{}\"\r\n\
          \"InstallLocation\"=\"{}\"\r\n\
          \"UninstallString\"=\"{}\"\r\n\
-         \"URLInfoAbout\"=\"https://github.com/BouFicha/flipfile\"\r\n\
+         \"URLInfoAbout\"=\"https://github.com/tinywinapps/flipfile\"\r\n\
          \"NoModify\"=dword:00000001\r\n\
          \"NoRepair\"=dword:00000001\r\n\
          \"EstimatedSize\"=dword:{:08x}\r\n",
